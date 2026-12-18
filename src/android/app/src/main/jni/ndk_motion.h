@@ -24,6 +24,9 @@ public:
     void EnableSensors();
     void DisableSensors();
 
+    /// Supplies the C-Stick as a virtual gyroscope while it is being moved.
+    void SetCStickGyroscope(float x, float y);
+
 private:
     friend class NDKMotion;
 
