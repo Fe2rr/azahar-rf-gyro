@@ -1031,7 +1031,13 @@ jboolean Java_org_citra_citra_1emu_NativeLibrary_onGamePadMoveEvent(
         x /= r;
         y /= r;
     }
-    return static_cast<jboolean>(InputManager::AnalogHandler()->MoveJoystick(axis, x, y));
+    const bool handled = InputManager::AnalogHandler()->MoveJoystick(axis, x, y);
+    if (axis == InputManager::N3DS_STICK_C) {
+        if (auto* motion = InputManager::NDKMotionHandler()) {
+            motion->SetCStickGyroscope(x, y);
+        }
+    }
+    return static_cast<jboolean>(handled);
 }
 
 jboolean Java_org_citra_citra_1emu_NativeLibrary_onGamePadAxisEvent(
