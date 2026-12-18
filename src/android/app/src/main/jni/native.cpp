@@ -1040,6 +1040,13 @@ jboolean Java_org_citra_citra_1emu_NativeLibrary_onGamePadMoveEvent(
     return static_cast<jboolean>(handled);
 }
 
+void Java_org_citra_citra_1emu_NativeLibrary_setCStickGyroscopeEnabled(
+    [[maybe_unused]] JNIEnv* env, [[maybe_unused]] jobject obj, jboolean enabled) {
+    if (auto* motion = InputManager::NDKMotionHandler()) {
+        motion->SetCStickGyroscopeEnabled(enabled == JNI_TRUE);
+    }
+}
+
 jboolean Java_org_citra_citra_1emu_NativeLibrary_onGamePadAxisEvent(
     [[maybe_unused]] JNIEnv* env, [[maybe_unused]] jobject obj, [[maybe_unused]] jstring j_device,
     jint axis_id, jfloat axis_val) {
