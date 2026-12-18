@@ -1263,4 +1263,6 @@
     <string name="update_error_other_key">the download is not signed with this app\'s key</string>
     <string name="update_error_not_newer">the download is not a later build than this app</string>
 
+    <string name="cstick_gyroscope">Use C-Stick as Gyroscope</string>
+    <string name="cstick_gyroscope_description">Use the controller's C-Stick to simulate gyroscope movement.</string>
 </resources>
