@@ -2,7 +2,9 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 
 #include <android/sensor.h>
@@ -36,6 +38,8 @@ class NDKMotion final : public Input::MotionDevice {
 
     mutable std::atomic<Vec3<float>> acceleration{};
     mutable std::atomic<Vec3<float>> rotation{};
+    mutable std::atomic<float> cstick_x{0.0f};
+    mutable std::atomic<float> cstick_y{0.0f};
     static_assert(decltype(acceleration)::is_always_lock_free, "vectors are not lock free");
     std::thread poll_thread;
     std::atomic<bool> stop_polling = false;
@@ -158,7 +162,25 @@ public:
         if (std::thread::id{} == poll_thread.get_id()) {
             Update();
         }
-        return {acceleration, rotation};
+
+        // A non-centred C-Stick acts as a virtual gyro. Keep the phone's
+        // accelerometer, but replace its gyro vector while the stick is active.
+        // MotionDevice expects angular velocity in degrees per second.
+        constexpr float cstick_gyro_sensitivity = 180.0f;
+        const float stick_x = cstick_x.load();
+        const float stick_y = cstick_y.load();
+        Vec3<float> gyro = rotation.load();
+        if (std::abs(stick_x) > 0.001f || std::abs(stick_y) > 0.001f) {
+            gyro.x = -stick_y * cstick_gyro_sensitivity;
+            gyro.y = 0.0f;
+            gyro.z = stick_x * cstick_gyro_sensitivity;
+        }
+        return {acceleration.load(), gyro};
+    }
+
+    void SetCStickGyroscope(float x, float y) {
+        cstick_x.store(std::clamp(x, -1.0f, 1.0f));
+        cstick_y.store(std::clamp(y, -1.0f, 1.0f));
     }
 
     void EnableSensors() {
@@ -221,6 +243,13 @@ void NDKMotionFactory::DisableSensors() {
     std::lock_guard lock{device_mutex};
     if (ndk_motion_device) {
         ndk_motion_device->DisableSensors();
+    }
+}
+
+void NDKMotionFactory::SetCStickGyroscope(float x, float y) {
+    std::lock_guard lock{device_mutex};
+    if (ndk_motion_device) {
+        ndk_motion_device->SetCStickGyroscope(x, y);
     }
 }
 
