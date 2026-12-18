@@ -60,6 +60,10 @@ jobs:
         if: ${{ env.SHOULD_RUN == 'true' }}
         run: |
           echo "y" | ${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager "cmake;3.30.3"
+      - name: Preflight Android resources and Kotlin
+        if: ${{ env.SHOULD_RUN == 'true' }}
+        run: JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew :app:mergeVanillaReleaseResources :app:compileVanillaReleaseKotlin
+        working-directory: src/android
       - name: Build
         if: ${{ env.SHOULD_RUN == 'true' }}
         run: JAVA_HOME=$JAVA_HOME_17_X64 ./.ci/android.sh
