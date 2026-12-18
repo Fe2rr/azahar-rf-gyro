@@ -40,6 +40,7 @@ class NDKMotion final : public Input::MotionDevice {
     mutable std::atomic<Vec3<float>> rotation{};
     mutable std::atomic<float> cstick_x{0.0f};
     mutable std::atomic<float> cstick_y{0.0f};
+    mutable std::atomic<bool> cstick_gyro_enabled{false};
     static_assert(decltype(acceleration)::is_always_lock_free, "vectors are not lock free");
     std::thread poll_thread;
     std::atomic<bool> stop_polling = false;
@@ -170,7 +171,8 @@ public:
         const float stick_x = cstick_x.load();
         const float stick_y = cstick_y.load();
         Vec3<float> gyro = rotation.load();
-        if (std::abs(stick_x) > 0.001f || std::abs(stick_y) > 0.001f) {
+        if (cstick_gyro_enabled.load() &&
+            (std::abs(stick_x) > 0.001f || std::abs(stick_y) > 0.001f)) {
             gyro.x = -stick_y * cstick_gyro_sensitivity;
             gyro.y = 0.0f;
             gyro.z = stick_x * cstick_gyro_sensitivity;
@@ -181,6 +183,13 @@ public:
     void SetCStickGyroscope(float x, float y) {
         cstick_x.store(std::clamp(x, -1.0f, 1.0f));
         cstick_y.store(std::clamp(y, -1.0f, 1.0f));
+    }
+
+    void SetCStickGyroscopeEnabled(bool enabled) {
+        cstick_gyro_enabled.store(enabled);
+        if (!enabled) {
+            SetCStickGyroscope(0.0f, 0.0f);
+        }
     }
 
     void EnableSensors() {
@@ -250,6 +259,13 @@ void NDKMotionFactory::SetCStickGyroscope(float x, float y) {
     std::lock_guard lock{device_mutex};
     if (ndk_motion_device) {
         ndk_motion_device->SetCStickGyroscope(x, y);
+    }
+}
+
+void NDKMotionFactory::SetCStickGyroscopeEnabled(bool enabled) {
+    std::lock_guard lock{device_mutex};
+    if (ndk_motion_device) {
+        ndk_motion_device->SetCStickGyroscopeEnabled(enabled);
     }
 }
 
