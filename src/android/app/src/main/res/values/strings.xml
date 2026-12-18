@@ -1264,5 +1264,5 @@
     <string name="update_error_not_newer">the download is not a later build than this app</string>
 
     <string name="cstick_gyroscope">Use C-Stick as Gyroscope</string>
-    <string name="cstick_gyroscope_description">Use the controller's C-Stick to simulate gyroscope movement.</string>
+    <string name="cstick_gyroscope_description">Use the controller\'s C-Stick to simulate gyroscope movement.</string>
 </resources>
