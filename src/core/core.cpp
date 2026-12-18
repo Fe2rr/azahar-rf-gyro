@@ -1212,7 +1212,9 @@ void System::Shutdown(bool is_deserializing) {
     // state doesn't pay ~1.5s+ of teardown, Cubeb reopen, and shader/pipeline cache rebuilds.
     const bool reuse_hw =
         is_deserializing && memory && timing && gpu && custom_tex_manager &&
+#ifdef CITRA_NCE
         !Core::NCE::NativeExecutionWanted() &&
+#endif
         Settings::values.audio_emulation.GetValue() == Settings::AudioEmulation::HLE &&
         dynamic_cast<AudioCore::DspHle*>(dsp_core.get()) != nullptr;
 
