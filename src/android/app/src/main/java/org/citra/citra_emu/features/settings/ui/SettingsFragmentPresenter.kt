@@ -871,6 +871,17 @@ class SettingsFragmentPresenter(
                 add(InputBindingSetting(setting, editingSettings, GamepadHelper.axisTitles[i]))
             }
 
+            add(
+                SwitchSetting(
+                    editingSettings,
+                    BooleanSetting.CSTICK_GYROSCOPE,
+                    R.string.cstick_gyroscope,
+                    R.string.cstick_gyroscope_description,
+                    BooleanSetting.CSTICK_GYROSCOPE.key,
+                    BooleanSetting.CSTICK_GYROSCOPE.defaultValue
+                )
+            )
+
             add(HeaderSetting(R.string.controller_dpad, R.string.controller_dpad_axis_description))
 
             GamepadHelper.dPadButtonKeys.forEachIndexed { i: Int, setting: InputMappingSetting ->
