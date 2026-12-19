@@ -145,7 +145,7 @@ jobs:
           shopt -s nullglob
           apks=(build/outputs/apk/vanilla/release/*.apk)
           if [ ${#apks[@]} -eq 0 ]; then
-            echo "No APK found in build/bundle; refusing to upload an empty artifact."
+            echo "No APK found in build/outputs/apk/vanilla/release; refusing to upload an empty artifact."
             find build/outputs/apk -maxdepth 5 -type f -name '*.apk' -print
             exit 1
           fi
