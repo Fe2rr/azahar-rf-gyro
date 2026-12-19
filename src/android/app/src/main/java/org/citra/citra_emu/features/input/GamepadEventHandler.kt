@@ -221,6 +221,9 @@ class GamepadEventHandler(
 
     /** Takes over what the setting is now, which can also be changed in the settings */
     private fun updateStickDpadSwap(descriptor: String) {
+        NativeLibrary.setCStickGyroscopeEnabled(
+            CitraSettings.activeSettings.get(BooleanSetting.CSTICK_GYROSCOPE)
+        )
         stickDpadSwap.setSwapped(
             descriptor,
             CitraSettings.activeSettings.get(BooleanSetting.SWAP_LEFT_STICK_DPAD)
