@@ -187,7 +187,10 @@ class InputOverlayDrawableJoystick(
                 overlay.hapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             }
 
-            return oldXAxis != this.xAxis && oldYAxis != this.yAxis
+            // Report movement whenever either axis changes. Requiring both axes
+            // to change drops pure horizontal/vertical input and can also
+            // prevent the release event from sending the neutral position.
+            return oldXAxis != this.xAxis || oldYAxis != this.yAxis
         }
         return false
     }
