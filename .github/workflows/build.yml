@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   android:
-    name: Android Vanilla (upstream experimental)
+    name: Android Vanilla APK (upstream experimental)
     runs-on: ubuntu-latest
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -44,18 +44,31 @@ jobs:
         working-directory: src/android
         run: JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew :app:mergeVanillaReleaseResources :app:compileVanillaReleaseKotlin
 
-      - name: Build
+      - name: Build APK
         run: JAVA_HOME=$JAVA_HOME_17_X64 ./.ci/android.sh
 
-      - name: Pack
+      - name: Collect APK only
         working-directory: src/android/app
-        run: ../../../.ci/pack.sh
-        env:
-          UNPACKED: 1
+        run: |
+          mkdir -p artifacts
+          shopt -s nullglob
+          apks=(build/bundle/*.apk)
+          if [ ${#apks[@]} -eq 0 ]; then
+            echo "No APK found in build/bundle; refusing to upload an empty artifact."
+            find build -maxdepth 4 -type f \( -name '*.apk' -o -name '*.aab' \) -print
+            exit 1
+          fi
+          cp "${apks[@]}" artifacts/
+          echo "APK files included:"
+          find artifacts -maxdepth 1 -type f -name '*.apk' -printf '%f\n'
+          if find artifacts -maxdepth 1 -type f -name '*.aab' | grep -q .; then
+            echo "Unexpected AAB found."
+            exit 1
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: android-vanilla-upstream-experimental
-          path: src/android/app/artifacts/
+          name: android-vanilla-apk-upstream-experimental
+          path: src/android/app/artifacts/*.apk
           if-no-files-found: error
