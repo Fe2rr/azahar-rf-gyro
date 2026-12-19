@@ -42,6 +42,7 @@ jobs:
           curl --fail --location --retry 3 \
             "https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v27.0.0-R1/Turnip_v27.0.0-R1.zip" \
             --output src/android/app/gpu_driver/Turnip_v27.0.0-R1.zip
+          echo '07938ef843a73dd47ebb88ba9c2d3bca011667bd2b657e3b4a75d9ba8ed591a0  src/android/app/gpu_driver/Turnip_v27.0.0-R1.zip' | sha256sum --check --strict
           unzip -t src/android/app/gpu_driver/Turnip_v27.0.0-R1.zip
           python3 - <<'PY'
           import json
