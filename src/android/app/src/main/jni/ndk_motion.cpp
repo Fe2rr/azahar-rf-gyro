@@ -166,8 +166,9 @@ public:
 
         // A non-centred C-Stick acts as a virtual gyro. Keep the phone's
         // accelerometer, but replace its gyro vector while the stick is active.
-        // MotionDevice expects angular velocity in degrees per second.
-        constexpr float cstick_gyro_sensitivity = 180.0f;
+        // Citra MMJ feeds the virtual gyroscope at 24 radians/second per
+        // normalized C-Stick axis. MotionDevice expects degrees/second.
+        constexpr float cstick_gyro_sensitivity = 24.0f * 57.2957795f;
         const float stick_x = cstick_x.load();
         const float stick_y = cstick_y.load();
         Vec3<float> gyro = rotation.load();
