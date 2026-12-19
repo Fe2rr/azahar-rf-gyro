@@ -64,7 +64,7 @@ jobs:
               library = source.read(library_path)
 
           with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as target:
-              target.writestr("meta.json", json.dumps(metadata, indent=4) + "\\n")
+              target.writestr("meta.json", json.dumps(metadata, indent=4) + "\n")
               target.writestr("libvulkan_freedreno.so", library)
 
           print("Prepared exact upstream GPU driver:")
