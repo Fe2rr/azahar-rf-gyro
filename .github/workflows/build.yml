@@ -124,17 +124,27 @@ jobs:
           python3 - <<'PY'
           import json
           import struct
+          import zipfile
           from pathlib import Path
           meta = json.loads(Path("/tmp/bundled-meta.json").read_text())
           lib = Path("/tmp/bundled-libvulkan_freedreno.so").read_bytes()
           if meta.get("name") != "Turnip A650 Azahar v53":
               raise SystemExit(f"Wrong driver in APK: {meta.get('name')}")
-          if meta.get("libraryName") != "libvulkan_freedreno.so":
-              raise SystemExit("APK metadata names an unexpected library")
+          if meta.get("driverVersion") != "27.0.0-devel-a650-98bc3e4c32b-20261208-190128":
+              raise SystemExit("APK contains an unexpected Turnip build")
+          if meta.get("libraryName") != "libvulkan_freedreno.so" or meta.get("minApi") != 30:
+              raise SystemExit("APK driver metadata is incomplete or unexpected")
           if len(lib) < 20 or lib[:4] != b"\x7fELF" or lib[4] != 2 or struct.unpack_from("<H", lib, 18)[0] != 183:
               raise SystemExit("Bundled driver is not a 64-bit AArch64 ELF library")
+          with zipfile.ZipFile("src/android/app/gpu_driver/Turnip-A650-Azahar-v53.zip") as package:
+              if set(package.namelist()) != {"meta.json", "libvulkan_freedreno.so"}:
+                  raise SystemExit("Standalone driver ZIP has an unexpected directory structure")
+              if package.read("libvulkan_freedreno.so") != lib:
+                  raise SystemExit("APK driver binary differs from standalone driver ZIP")
+              if json.loads(package.read("meta.json")) != meta:
+                  raise SystemExit("APK metadata differs from standalone driver ZIP")
           print(json.dumps(meta, indent=2))
-          print(f"Verified AArch64 driver library: {len(lib)} bytes")
+          print(f"Verified exact AArch64 driver binary: {len(lib)} bytes")
           PY
           unzip -t src/android/app/gpu_driver/Turnip-A650-Azahar-v53.zip
 
