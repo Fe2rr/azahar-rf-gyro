@@ -87,12 +87,31 @@ jobs:
       - name: Build APK with bundled Turnip
         run: JAVA_HOME=$JAVA_HOME_17_X64 ./.ci/android.sh
 
-      - name: Verify bundled GPU driver in APK
+      - name: Verify bundled GPU driver in APK and export standalone package
         run: |
+          set -euo pipefail
           APK=$(find src/android/app/build/bundle -maxdepth 1 -type f -name '*.apk' | head -n 1)
           test -n "$APK"
-          unzip -l "$APK" | grep -E 'lib/arm64-v8a/libvulkan_freedreno.so|assets/gpu_driver/meta.json'
-          unzip -p "$APK" assets/gpu_driver/meta.json
+          unzip -Z1 "$APK" | grep -Fxq 'lib/arm64-v8a/libvulkan_freedreno.so'
+          unzip -Z1 "$APK" | grep -Fxq 'assets/gpu_driver/meta.json'
+          unzip -p "$APK" assets/gpu_driver/meta.json > /tmp/bundled-meta.json
+          unzip -p "$APK" lib/arm64-v8a/libvulkan_freedreno.so > /tmp/bundled-libvulkan_freedreno.so
+          python3 - <<'PY'
+          import json
+          import struct
+          from pathlib import Path
+          meta = json.loads(Path("/tmp/bundled-meta.json").read_text())
+          lib = Path("/tmp/bundled-libvulkan_freedreno.so").read_bytes()
+          if meta.get("name") != "Turnip A650 Azahar v53":
+              raise SystemExit(f"Wrong driver in APK: {meta.get('name')}")
+          if meta.get("libraryName") != "libvulkan_freedreno.so":
+              raise SystemExit("APK metadata names an unexpected library")
+          if len(lib) < 20 or lib[:4] != b"\\x7fELF" or lib[4] != 2 or struct.unpack_from("<H", lib, 18)[0] != 183:
+              raise SystemExit("Bundled driver is not a 64-bit AArch64 ELF library")
+          print(json.dumps(meta, indent=2))
+          print(f"Verified AArch64 driver library: {len(lib)} bytes")
+          PY
+          unzip -t src/android/app/gpu_driver/Turnip-A650-Azahar-v53.zip
 
       - name: Collect APK only
         working-directory: src/android/app
@@ -106,7 +125,8 @@ jobs:
             exit 1
           fi
           cp "${apks[@]}" artifacts/
-          echo "APK files included:"
+          cp gpu_driver/Turnip-A650-Azahar-v53.zip artifacts/
+          echo "APK and standalone driver files included:"
           find artifacts -maxdepth 1 -type f -name '*.apk' -printf '%f\n'
           if find artifacts -maxdepth 1 -type f -name '*.aab' | grep -q .; then
             echo "Unexpected AAB found."
@@ -118,4 +138,11 @@ jobs:
         with:
           name: android-vanilla-apk-upstream-experimental-turnip
           path: src/android/app/artifacts/*.apk
+          if-no-files-found: error
+
+      - name: Upload standalone Turnip package for AdrenoTools
+        uses: actions/upload-artifact@v7
+        with:
+          name: turnip-a650-azahar-v53-adrenotools
+          path: src/android/app/artifacts/Turnip-A650-Azahar-v53.zip
           if-no-files-found: error
