@@ -230,9 +230,9 @@ android {
             isDefault = true
             dimension = "version"
             versionNameSuffix = "-vanilla"
-            // This is a personal fork: a package name of its own, so that it installs alongside
-            // Azahar (org.azahar_emu.azahar). Its name is in src/vanilla/res.
-            applicationId = "io.github.rfandango.azahar"
+            // Use a unique package ID so RF Gyro can be installed alongside Azahar RF.
+            // Its launcher name is defined in src/vanilla/res.
+            applicationId = "io.github.fe2rr.azahar_rf_gyro"
         }
         register("googlePlay") {
             dimension = "version"
