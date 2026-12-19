@@ -106,14 +106,14 @@ jobs:
               raise SystemExit(f"Wrong driver in APK: {meta.get('name')}")
           if meta.get("libraryName") != "libvulkan_freedreno.so":
               raise SystemExit("APK metadata names an unexpected library")
-          if len(lib) < 20 or lib[:4] != b"\\x7fELF" or lib[4] != 2 or struct.unpack_from("<H", lib, 18)[0] != 183:
+          if len(lib) < 20 or lib[:4] != b"\x7fELF" or lib[4] != 2 or struct.unpack_from("<H", lib, 18)[0] != 183:
               raise SystemExit("Bundled driver is not a 64-bit AArch64 ELF library")
           print(json.dumps(meta, indent=2))
           print(f"Verified AArch64 driver library: {len(lib)} bytes")
           PY
           unzip -t src/android/app/gpu_driver/Turnip-A650-Azahar-v53.zip
 
-      - name: Collect APK only
+      - name: Collect APK and standalone driver
         working-directory: src/android/app
         run: |
           mkdir -p artifacts
