@@ -316,6 +316,14 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
                     anyOverlayStateChanged = true
 
                     val axisID = joystick.joystickId
+                    if (axisID == NativeLibrary.ButtonType.STICK_C) {
+                        // The native motion factory is initialized when emulation starts.
+                        // Apply the setting here so touchscreen C-Stick input does not depend
+                        // on a physical controller event to enable the virtual gyroscope.
+                        NativeLibrary.setCStickGyroscopeEnabled(
+                            CitraSettings.activeSettings.get(BooleanSetting.CSTICK_GYROSCOPE)
+                        )
+                    }
                     NativeLibrary.onGamePadMoveEvent(
                         NativeLibrary.TOUCHSCREEN_DEVICE,
                         axisID,
