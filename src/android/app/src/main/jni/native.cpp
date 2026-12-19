@@ -1031,7 +1031,20 @@ jboolean Java_org_citra_citra_1emu_NativeLibrary_onGamePadMoveEvent(
         x /= r;
         y /= r;
     }
-    return static_cast<jboolean>(InputManager::AnalogHandler()->MoveJoystick(axis, x, y));
+    const bool handled = InputManager::AnalogHandler()->MoveJoystick(axis, x, y);
+    if (axis == InputManager::N3DS_STICK_C) {
+        if (auto* motion = InputManager::NDKMotionHandler()) {
+            motion->SetCStickGyroscope(x, y);
+        }
+    }
+    return static_cast<jboolean>(handled);
+}
+
+void Java_org_citra_citra_1emu_NativeLibrary_setCStickGyroscopeEnabled(
+    [[maybe_unused]] JNIEnv* env, [[maybe_unused]] jobject obj, jboolean enabled) {
+    if (auto* motion = InputManager::NDKMotionHandler()) {
+        motion->SetCStickGyroscopeEnabled(enabled == JNI_TRUE);
+    }
 }
 
 jboolean Java_org_citra_citra_1emu_NativeLibrary_onGamePadAxisEvent(
