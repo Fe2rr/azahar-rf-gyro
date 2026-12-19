@@ -176,7 +176,8 @@ public:
             (std::abs(stick_x) > 0.001f || std::abs(stick_y) > 0.001f)) {
             gyro.x = -stick_y * cstick_gyro_sensitivity;
             gyro.y = 0.0f;
-            gyro.z = stick_x * cstick_gyro_sensitivity;
+            // MMJ maps the C-Stick X axis to negative sensor Z.
+            gyro.z = -stick_x * cstick_gyro_sensitivity;
         }
         return {acceleration.load(), gyro};
     }
