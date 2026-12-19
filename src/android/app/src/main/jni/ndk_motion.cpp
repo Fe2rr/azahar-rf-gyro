@@ -26,7 +26,7 @@ class NDKMotion final : public Input::MotionDevice {
 
     ASensorManager* sensor_manager = nullptr;
     ALooper* looper = nullptr;
-    ASensorEventQueue* event_queue;
+    ASensorEventQueue* event_queue = nullptr;
 
     // EnableSensors()/DisableSensors() can be invoked from the UI thread
     // (pauseEmulation/unPauseEmulation) or from the emulation thread (the
@@ -80,7 +80,8 @@ class NDKMotion final : public Input::MotionDevice {
     }
 
     void Construct() {
-        sensor_manager = ASensorManager_getInstanceForPackage("org.citra.citra_emu");
+        // Keep this in sync with the vanilla flavor applicationId in app/build.gradle.kts.
+        sensor_manager = ASensorManager_getInstanceForPackage("io.github.rfandango.azahar");
         looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
         if (!sensor_manager || !looper) {
             LOG_CRITICAL(Input, "Could not retrieve sensor manager");
@@ -96,10 +97,16 @@ class NDKMotion final : public Input::MotionDevice {
     }
 
     void Destruct() {
-        ASensorManager_destroyEventQueue(sensor_manager, event_queue);
+        if (sensor_manager && event_queue) {
+            ASensorManager_destroyEventQueue(sensor_manager, event_queue);
+            event_queue = nullptr;
+        }
     }
 
     void Update() const {
+        if (!event_queue) {
+            return;
+        }
         std::lock_guard lock{sensor_mutex};
         ALooper_pollOnce(0, nullptr, nullptr, nullptr);
         ASensorEvent event{};
@@ -167,8 +174,9 @@ public:
         // When enabled, the touchscreen C-Stick fully supplies the virtual gyro.
         // Apply its current position even at the centre so releasing the stick
         // produces a zero angular velocity instead of falling back to phone motion.
-        // MMJ's virtual gyro uses 24 radians/second at full normalized deflection.
-        constexpr float cstick_gyro_sensitivity = 24.0f * 57.2957795f;
+        // MMJ writes a maximum of 24 degrees/second directly into its virtual
+        // gyro state (the physical-sensor path alone converts rad/s to deg/s).
+        constexpr float cstick_gyro_sensitivity = 24.0f;
         const float stick_x = cstick_x.load();
         const float stick_y = cstick_y.load();
         Vec3<float> gyro = rotation.load();
@@ -195,6 +203,9 @@ public:
 
     void EnableSensors() {
         std::lock_guard lock{sensor_mutex};
+        if (!sensor_manager || !event_queue) {
+            return;
+        }
         const auto init_sensor = [this](int sensor_type) {
             ASensorRef sensor = ASensorManager_getDefaultSensor(sensor_manager, sensor_type);
             if (!sensor) {
@@ -215,6 +226,9 @@ public:
 
     void DisableSensors() {
         std::lock_guard lock{sensor_mutex};
+        if (!sensor_manager || !event_queue) {
+            return;
+        }
         const auto disable_sensor = [this](int sensor_type) {
             ASensorRef sensor = ASensorManager_getDefaultSensor(sensor_manager, sensor_type);
             if (!sensor) {
