@@ -105,13 +105,17 @@ jobs:
           echo "Android preflight failed after 3 dependency-resolution attempts."
           exit 1
 
-      - name: Build APK with bundled Turnip
-        run: JAVA_HOME=$JAVA_HOME_17_X64 ./.ci/android.sh
+      - name: Build APK with bundled Turnip (APK only)
+        working-directory: src/android
+        run: |
+          set -euo pipefail
+          export NDK_CCACHE="$(command -v ccache)"
+          JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew --no-daemon assembleVanillaRelease
 
       - name: Verify bundled GPU driver in APK and export standalone package
         run: |
           set -euo pipefail
-          APK=$(find src/android/app/build/bundle -maxdepth 1 -type f -name '*.apk' | head -n 1)
+          APK=$(find src/android/app/build/outputs/apk/vanilla/release -maxdepth 1 -type f -name '*.apk' | head -n 1)
           test -n "$APK"
           unzip -Z1 "$APK" | grep -Fxq 'lib/arm64-v8a/libvulkan_freedreno.so'
           unzip -Z1 "$APK" | grep -Fxq 'assets/gpu_driver/meta.json'
@@ -139,20 +143,16 @@ jobs:
         run: |
           mkdir -p artifacts
           shopt -s nullglob
-          apks=(build/bundle/*.apk)
+          apks=(build/outputs/apk/vanilla/release/*.apk)
           if [ ${#apks[@]} -eq 0 ]; then
             echo "No APK found in build/bundle; refusing to upload an empty artifact."
-            find build -maxdepth 4 -type f \( -name '*.apk' -o -name '*.aab' \) -print
+            find build/outputs/apk -maxdepth 5 -type f -name '*.apk' -print
             exit 1
           fi
           cp "${apks[@]}" artifacts/
           cp gpu_driver/Turnip-A650-Azahar-v53.zip artifacts/
           echo "APK and standalone driver files included:"
           find artifacts -maxdepth 1 -type f -name '*.apk' -printf '%f\n'
-          if find artifacts -maxdepth 1 -type f -name '*.aab' | grep -q .; then
-            echo "Unexpected AAB found."
-            exit 1
-          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
