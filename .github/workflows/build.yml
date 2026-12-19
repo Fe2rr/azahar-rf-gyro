@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   android:
@@ -30,6 +31,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.android/debug.keystore
             ${{ env.CCACHE_DIR }}
           key: ${{ runner.os }}-${{ env.OS }}-${{ env.TARGET }}-${{ github.sha }}
           restore-keys: |
@@ -89,7 +91,7 @@ jobs:
       - name: Install Android build tools
         run: |
           sudo apt-get update -y
-          sudo apt-get install ccache apksigner unzip -y
+          sudo apt-get install ccache apksigner unzip gh -y
           echo "y" | ${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager "cmake;3.30.3"
 
       - name: Preflight Android resources and Kotlin
@@ -123,6 +125,27 @@ jobs:
           set -euo pipefail
           export NDK_CCACHE="$(command -v ccache)"
           JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew --no-daemon assembleVanillaRelease
+
+      - name: Check signing certificate continuity with previous APK
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/previous-apk
+          gh run download 50460289479 --repo Fe2rr/azahar-rf-gyro --name android-vanilla-apk-upstream-experimental-turnip --dir /tmp/previous-apk
+          OLD_APK=$(find /tmp/previous-apk -type f -name '*.apk' -print -quit)
+          NEW_APK=$(find src/android/app/build/outputs/apk/vanilla/release -maxdepth 1 -type f -name '*.apk' -print -quit)
+          test -n "$OLD_APK" && test -n "$NEW_APK"
+          OLD_CERT=$(apksigner verify --print-certs "$OLD_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}')
+          NEW_CERT=$(apksigner verify --print-certs "$NEW_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}')
+          echo "Previous APK SHA-256 certificate: $OLD_CERT"
+          echo "New APK SHA-256 certificate:      $NEW_CERT"
+          if [ "$OLD_CERT" = "$NEW_CERT" ]; then
+            echo "Signing certificate matches: Android can install this APK as an update."
+          else
+            echo "::warning::Signing certificate differs from the previous APK. This build cannot update it in place; uninstall the previous app before installing this one. The cached debug keystore will keep subsequent builds update-compatible."
+          fi
 
       - name: Verify bundled GPU driver in APK and export standalone package
         run: |
