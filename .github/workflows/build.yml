@@ -36,30 +36,43 @@ jobs:
           path.write_text(source.replace(old, new))
           PY
 
-      - name: Download Adreno 6xx/7xx Turnip driver
+      - name: Extract the exact built-in Turnip driver from upstream Azahar RF
         run: |
           mkdir -p src/android/app/gpu_driver
           curl --fail --location --retry 3 \
-            "https://github.com/StevenMXZ/Adreno-Tools-Drivers/releases/download/v27.0.0-R1/Turnip_v27.0.0-R1.zip" \
-            --output src/android/app/gpu_driver/Turnip_v27.0.0-R1.zip
-          echo '07938ef843a73dd47ebb88ba9c2d3bca011667bd2b657e3b4a75d9ba8ed591a0  src/android/app/gpu_driver/Turnip_v27.0.0-R1.zip' | sha256sum --check --strict
-          unzip -t src/android/app/gpu_driver/Turnip_v27.0.0-R1.zip
+            "https://github.com/rfandango/azahar-rf/releases/download/9fa3232b1-rc/azahar-rf-9fa3232b1-rc.apk" \
+            --output /tmp/azahar-rf-upstream.apk
+          echo "bc7aaa9f06ab91477e45b162efec8f8afbdffcc65dfadd8d72b7ee858e82edfd  /tmp/azahar-rf-upstream.apk" | sha256sum --check --strict
           python3 - <<'PY'
           import json
           import zipfile
           from pathlib import Path
-          package = Path("src/android/app/gpu_driver/Turnip_v27.0.0-R1.zip")
-          with zipfile.ZipFile(package) as archive:
-              metadata = json.loads(archive.read("meta.json"))
-              library = metadata.get("libraryName", "")
-              if not library or library not in archive.namelist():
-                  raise SystemExit("Turnip package is missing its declared driver library")
-              if "freedreno" not in library.lower():
-                  raise SystemExit(f"Unexpected Vulkan driver library: {library}")
-              print("Bundling GPU driver:", metadata.get("name"))
-              print("Driver version:", metadata.get("driverVersion"))
-              print("Library:", library)
+
+          apk = Path("/tmp/azahar-rf-upstream.apk")
+          package = Path("src/android/app/gpu_driver/Turnip-A650-Azahar-v53.zip")
+          library_path = "lib/arm64-v8a/libvulkan_freedreno.so"
+          metadata_path = "assets/gpu_driver/meta.json"
+
+          with zipfile.ZipFile(apk) as source:
+              metadata = json.loads(source.read(metadata_path))
+              if metadata.get("name") != "Turnip A650 Azahar v53":
+                  raise SystemExit(f"Unexpected built-in driver: {metadata.get('name')}")
+              if metadata.get("driverVersion") != "27.0.0-devel-a650-98bc3e4c32b-20261208-190128":
+                  raise SystemExit(f"Unexpected driver build: {metadata.get('driverVersion')}")
+              if metadata.get("libraryName") != "libvulkan_freedreno.so":
+                  raise SystemExit("Upstream driver metadata names a different library")
+              library = source.read(library_path)
+
+          with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as target:
+              target.writestr("meta.json", json.dumps(metadata, indent=4) + "\\n")
+              target.writestr("libvulkan_freedreno.so", library)
+
+          print("Prepared exact upstream GPU driver:")
+          print(metadata["name"])
+          print(metadata["driverVersion"])
+          print(f"Library size: {len(library)} bytes")
           PY
+          unzip -t src/android/app/gpu_driver/Turnip-A650-Azahar-v53.zip
 
       - name: Install Android build tools
         run: |
