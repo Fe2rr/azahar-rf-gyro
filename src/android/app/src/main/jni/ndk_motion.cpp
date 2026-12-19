@@ -237,6 +237,8 @@ std::unique_ptr<Input::MotionDevice> NDKMotionFactory::Create(const Common::Para
     {
         std::lock_guard lock{device_mutex};
         ndk_motion_device = ndk_motion.get();
+        ndk_motion_device->SetCStickGyroscope(cstick_x.load(), cstick_y.load());
+        ndk_motion_device->SetCStickGyroscopeEnabled(cstick_gyro_enabled.load());
     }
     return std::move(ndk_motion);
 }
@@ -256,6 +258,8 @@ void NDKMotionFactory::DisableSensors() {
 }
 
 void NDKMotionFactory::SetCStickGyroscope(float x, float y) {
+    cstick_x.store(std::clamp(x, -1.0f, 1.0f));
+    cstick_y.store(std::clamp(y, -1.0f, 1.0f));
     std::lock_guard lock{device_mutex};
     if (ndk_motion_device) {
         ndk_motion_device->SetCStickGyroscope(x, y);
@@ -263,6 +267,11 @@ void NDKMotionFactory::SetCStickGyroscope(float x, float y) {
 }
 
 void NDKMotionFactory::SetCStickGyroscopeEnabled(bool enabled) {
+    cstick_gyro_enabled.store(enabled);
+    if (!enabled) {
+        cstick_x.store(0.0f);
+        cstick_y.store(0.0f);
+    }
     std::lock_guard lock{device_mutex};
     if (ndk_motion_device) {
         ndk_motion_device->SetCStickGyroscopeEnabled(enabled);
