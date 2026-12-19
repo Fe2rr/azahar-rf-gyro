@@ -164,16 +164,15 @@ public:
             Update();
         }
 
-        // A non-centred C-Stick acts as a virtual gyro. Keep the phone's
-        // accelerometer, but replace its gyro vector while the stick is active.
-        // Citra MMJ feeds the virtual gyroscope at 24 radians/second per
-        // normalized C-Stick axis. MotionDevice expects degrees/second.
+        // When enabled, the touchscreen C-Stick fully supplies the virtual gyro.
+        // Apply its current position even at the centre so releasing the stick
+        // produces a zero angular velocity instead of falling back to phone motion.
+        // MMJ's virtual gyro uses 24 radians/second at full normalized deflection.
         constexpr float cstick_gyro_sensitivity = 24.0f * 57.2957795f;
         const float stick_x = cstick_x.load();
         const float stick_y = cstick_y.load();
         Vec3<float> gyro = rotation.load();
-        if (cstick_gyro_enabled.load() &&
-            (std::abs(stick_x) > 0.001f || std::abs(stick_y) > 0.001f)) {
+        if (cstick_gyro_enabled.load()) {
             gyro.x = -stick_y * cstick_gyro_sensitivity;
             gyro.y = 0.0f;
             // Positive C-Stick X maps to positive sensor Z in the virtual gyro.
