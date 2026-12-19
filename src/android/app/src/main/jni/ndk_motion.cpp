@@ -177,7 +177,8 @@ public:
             gyro.x = -stick_y * cstick_gyro_sensitivity;
             gyro.y = 0.0f;
             // MMJ maps the C-Stick X axis to negative sensor Z.
-            gyro.z = -stick_x * cstick_gyro_sensitivity;
+            // Positive C-Stick X must produce positive sensor Z on this mapping.
+            gyro.z = stick_x * cstick_gyro_sensitivity;
         }
         return {acceleration.load(), gyro};
     }
