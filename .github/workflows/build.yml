@@ -85,11 +85,14 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in 1 2 3; do
-            if JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew --no-daemon :app:mergeVanillaReleaseResources :app:compileVanillaReleaseKotlin > /tmp/android-preflight.log 2>&1; then
+            set +e
+            JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew --no-daemon :app:mergeVanillaReleaseResources :app:compileVanillaReleaseKotlin > /tmp/android-preflight.log 2>&1
+            status=$?
+            set -e
+            if [ "$status" -eq 0 ]; then
               cat /tmp/android-preflight.log
               exit 0
             fi
-            status=$?
             cat /tmp/android-preflight.log
             if ! grep -Eqi 'Plugin .* was not found|Could not resolve|Could not GET|Could not HEAD|UnknownHostException|Connect timed out|Read timed out|HTTP response code: (429|5[0-9][0-9])' /tmp/android-preflight.log; then
               exit "$status"
