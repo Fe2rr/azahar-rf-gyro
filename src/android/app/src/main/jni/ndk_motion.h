@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <mutex>
 
 #include "core/frontend/input.h"
@@ -37,5 +38,8 @@ private:
 
     std::mutex device_mutex;
     NDKMotion* ndk_motion_device = nullptr;
+    std::atomic<float> cstick_x{0.0f};
+    std::atomic<float> cstick_y{0.0f};
+    std::atomic<bool> cstick_gyro_enabled{false};
 };
 } // namespace InputManager
