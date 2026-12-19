@@ -4,6 +4,10 @@
 
 This project is maintained for personal use and experimentation. It is not an official Azahar build, is not affiliated with Nintendo, and is not intended to be a general-purpose replacement for the upstream emulator.
 
+## AI disclosure
+
+**This project was made with the assistance of artificial intelligence (AI).** AI tools were used during development to help with code work, troubleshooting, research, and documentation. The project is an AI-assisted effort, not a claim that all code was written autonomously by AI. Changes are applied and tested as part of the project's development.
+
 ## Project goals
 
 The main goal is to make _Kirby: Triple Deluxe_ more practical to play on Android:
