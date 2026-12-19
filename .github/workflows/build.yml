@@ -11,7 +11,7 @@ jobs:
     name: Android Vanilla (upstream experimental)
     runs-on: ubuntu-latest
     env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_DIR: \${{ github.workspace }}/.ccache
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: time_macros
       OS: android
@@ -27,17 +27,18 @@ jobs:
           from pathlib import Path
           path = Path("src/core/core.cpp")
           source = path.read_text()
-          old = "        !Core::NCE::NativeExecutionWanted() &&\\n"
-          new = "#ifdef CITRA_NCE\\n        !Core::NCE::NativeExecutionWanted() &&\\n#endif\\n"
+          old = "        !Core::NCE::NativeExecutionWanted() &&\n"
+          new = "#ifdef CITRA_NCE\n        !Core::NCE::NativeExecutionWanted() &&\n#endif\n"
           if source.count(old) != 1:
               raise SystemExit("Expected NCE expression exactly once; refusing to patch")
           path.write_text(source.replace(old, new))
+          PY
 
       - name: Install Android build tools
         run: |
           sudo apt-get update -y
           sudo apt-get install ccache apksigner -y
-          echo "y" | ${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager "cmake;3.30.3"
+          echo "y" | \${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager "cmake;3.30.3"
 
       - name: Preflight Android resources and Kotlin
         working-directory: src/android
