@@ -324,10 +324,16 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
                             CitraSettings.activeSettings.get(BooleanSetting.CSTICK_GYROSCOPE)
                         )
                     }
-                    // Match Citra MMJ's touchscreen joystick response curve before
-                    // forwarding the axes. MMJ applies this independently to X and Y.
-                    val mmjXAxis = 1.0f - (1.0f - joystick.xAxis) * (1.0f - joystick.xAxis)
-                    val mmjYAxis = 1.0f - (1.0f - joystick.yAxis) * (1.0f - joystick.yAxis)
+                    // Match MMJ's quadratic response curve while preserving the
+                    // sign of each axis. The overlay supplies signed values (-1..1),
+                    // whereas the original curve operates on a non-negative magnitude.
+                    fun mmjAxis(value: Float): Float {
+                        val magnitude = kotlin.math.abs(value).coerceIn(0.0f, 1.0f)
+                        val curved = 1.0f - (1.0f - magnitude) * (1.0f - magnitude)
+                        return if (value < 0.0f) -curved else curved
+                    }
+                    val mmjXAxis = mmjAxis(joystick.xAxis)
+                    val mmjYAxis = mmjAxis(joystick.yAxis)
                     NativeLibrary.onGamePadMoveEvent(
                         NativeLibrary.TOUCHSCREEN_DEVICE,
                         axisID,
