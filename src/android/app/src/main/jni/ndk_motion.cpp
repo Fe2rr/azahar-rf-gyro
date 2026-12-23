@@ -2,7 +2,9 @@
 // Licensed under GPLv2 or any later version
 // Refer to the misc/licenses/gplv2.txt file included.
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <thread>
 
 #include <android/sensor.h>
@@ -24,7 +26,7 @@ class NDKMotion final : public Input::MotionDevice {
 
     ASensorManager* sensor_manager = nullptr;
     ALooper* looper = nullptr;
-    ASensorEventQueue* event_queue;
+    ASensorEventQueue* event_queue = nullptr;
 
     // EnableSensors()/DisableSensors() can be invoked from the UI thread
     // (pauseEmulation/unPauseEmulation) or from the emulation thread (the
@@ -36,6 +38,9 @@ class NDKMotion final : public Input::MotionDevice {
 
     mutable std::atomic<Vec3<float>> acceleration{};
     mutable std::atomic<Vec3<float>> rotation{};
+    mutable std::atomic<float> cstick_x{0.0f};
+    mutable std::atomic<float> cstick_y{0.0f};
+    mutable std::atomic<bool> cstick_gyro_enabled{false};
     static_assert(decltype(acceleration)::is_always_lock_free, "vectors are not lock free");
     std::thread poll_thread;
     std::atomic<bool> stop_polling = false;
@@ -75,7 +80,8 @@ class NDKMotion final : public Input::MotionDevice {
     }
 
     void Construct() {
-        sensor_manager = ASensorManager_getInstanceForPackage("org.citra.citra_emu");
+        // Keep this in sync with the vanilla flavor applicationId in app/build.gradle.kts.
+        sensor_manager = ASensorManager_getInstanceForPackage("io.github.rfandango.azahar");
         looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
         if (!sensor_manager || !looper) {
             LOG_CRITICAL(Input, "Could not retrieve sensor manager");
@@ -91,10 +97,16 @@ class NDKMotion final : public Input::MotionDevice {
     }
 
     void Destruct() {
-        ASensorManager_destroyEventQueue(sensor_manager, event_queue);
+        if (sensor_manager && event_queue) {
+            ASensorManager_destroyEventQueue(sensor_manager, event_queue);
+            event_queue = nullptr;
+        }
     }
 
     void Update() const {
+        if (!event_queue) {
+            return;
+        }
         std::lock_guard lock{sensor_mutex};
         ALooper_pollOnce(0, nullptr, nullptr, nullptr);
         ASensorEvent event{};
@@ -158,11 +170,42 @@ public:
         if (std::thread::id{} == poll_thread.get_id()) {
             Update();
         }
-        return {acceleration, rotation};
+
+        // When enabled, the touchscreen C-Stick fully supplies the virtual gyro.
+        // Apply its current position even at the centre so releasing the stick
+        // produces a zero angular velocity instead of falling back to phone motion.
+        // MMJ writes a maximum of 24 degrees/second directly into its virtual
+        // gyro state (the physical-sensor path alone converts rad/s to deg/s).
+        constexpr float cstick_gyro_sensitivity = 24.0f;
+        const float stick_x = cstick_x.load();
+        const float stick_y = cstick_y.load();
+        Vec3<float> gyro = rotation.load();
+        if (cstick_gyro_enabled.load()) {
+            gyro.x = -stick_y * cstick_gyro_sensitivity;
+            gyro.y = 0.0f;
+            // Positive C-Stick X maps to positive sensor Z in the virtual gyro.
+            gyro.z = stick_x * cstick_gyro_sensitivity;
+        }
+        return {acceleration.load(), gyro};
+    }
+
+    void SetCStickGyroscope(float x, float y) {
+        cstick_x.store(std::clamp(x, -1.0f, 1.0f));
+        cstick_y.store(std::clamp(y, -1.0f, 1.0f));
+    }
+
+    void SetCStickGyroscopeEnabled(bool enabled) {
+        cstick_gyro_enabled.store(enabled);
+        if (!enabled) {
+            SetCStickGyroscope(0.0f, 0.0f);
+        }
     }
 
     void EnableSensors() {
         std::lock_guard lock{sensor_mutex};
+        if (!sensor_manager || !event_queue) {
+            return;
+        }
         const auto init_sensor = [this](int sensor_type) {
             ASensorRef sensor = ASensorManager_getDefaultSensor(sensor_manager, sensor_type);
             if (!sensor) {
@@ -183,6 +226,9 @@ public:
 
     void DisableSensors() {
         std::lock_guard lock{sensor_mutex};
+        if (!sensor_manager || !event_queue) {
+            return;
+        }
         const auto disable_sensor = [this](int sensor_type) {
             ASensorRef sensor = ASensorManager_getDefaultSensor(sensor_manager, sensor_type);
             if (!sensor) {
@@ -206,6 +252,8 @@ std::unique_ptr<Input::MotionDevice> NDKMotionFactory::Create(const Common::Para
     {
         std::lock_guard lock{device_mutex};
         ndk_motion_device = ndk_motion.get();
+        ndk_motion_device->SetCStickGyroscope(cstick_x.load(), cstick_y.load());
+        ndk_motion_device->SetCStickGyroscopeEnabled(cstick_gyro_enabled.load());
     }
     return std::move(ndk_motion);
 }
@@ -221,6 +269,27 @@ void NDKMotionFactory::DisableSensors() {
     std::lock_guard lock{device_mutex};
     if (ndk_motion_device) {
         ndk_motion_device->DisableSensors();
+    }
+}
+
+void NDKMotionFactory::SetCStickGyroscope(float x, float y) {
+    cstick_x.store(std::clamp(x, -1.0f, 1.0f));
+    cstick_y.store(std::clamp(y, -1.0f, 1.0f));
+    std::lock_guard lock{device_mutex};
+    if (ndk_motion_device) {
+        ndk_motion_device->SetCStickGyroscope(x, y);
+    }
+}
+
+void NDKMotionFactory::SetCStickGyroscopeEnabled(bool enabled) {
+    cstick_gyro_enabled.store(enabled);
+    if (!enabled) {
+        cstick_x.store(0.0f);
+        cstick_y.store(0.0f);
+    }
+    std::lock_guard lock{device_mutex};
+    if (ndk_motion_device) {
+        ndk_motion_device->SetCStickGyroscopeEnabled(enabled);
     }
 }
 

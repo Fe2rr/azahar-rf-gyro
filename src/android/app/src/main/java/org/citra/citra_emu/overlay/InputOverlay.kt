@@ -316,11 +316,29 @@ class InputOverlay(context: Context?, attrs: AttributeSet?) :
                     anyOverlayStateChanged = true
 
                     val axisID = joystick.joystickId
+                    if (axisID == NativeLibrary.ButtonType.STICK_C) {
+                        // The native motion factory is initialized when emulation starts.
+                        // Apply the setting here so touchscreen C-Stick input does not depend
+                        // on a physical controller event to enable the virtual gyroscope.
+                        NativeLibrary.setCStickGyroscopeEnabled(
+                            CitraSettings.activeSettings.get(BooleanSetting.CSTICK_GYROSCOPE)
+                        )
+                    }
+                    // Match MMJ's quadratic response curve while preserving the
+                    // sign of each axis. The overlay supplies signed values (-1..1),
+                    // whereas the original curve operates on a non-negative magnitude.
+                    fun mmjAxis(value: Float): Float {
+                        val magnitude = kotlin.math.abs(value).coerceIn(0.0f, 1.0f)
+                        val curved = 1.0f - (1.0f - magnitude) * (1.0f - magnitude)
+                        return if (value < 0.0f) -curved else curved
+                    }
+                    val mmjXAxis = mmjAxis(joystick.xAxis)
+                    val mmjYAxis = mmjAxis(joystick.yAxis)
                     NativeLibrary.onGamePadMoveEvent(
                         NativeLibrary.TOUCHSCREEN_DEVICE,
                         axisID,
-                        joystick.xAxis,
-                        joystick.yAxis
+                        mmjXAxis,
+                        mmjYAxis
                     )
 
                     shouldUpdateView = true

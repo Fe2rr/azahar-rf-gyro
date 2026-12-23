@@ -312,4 +312,6 @@
     <string name="toggle_unique_data_console_type">Alternar tipo de consola.</string>
     <string name="emulation_toggle_controls">Alternar Controles</string>
     <string name="emulation_switch_secondary_layout_description">El diseño usado por una pantalla secundaria conectada, alámbrica o inalámbrica (Chromecast, Miracast)</string>
-    </resources>
+        <string name="cstick_gyroscope">Usar la palanca C como giroscopio</string>
+    <string name="cstick_gyroscope_description">Usa la palanca C del control para simular el movimiento del giroscopio.</string>
+</resources>

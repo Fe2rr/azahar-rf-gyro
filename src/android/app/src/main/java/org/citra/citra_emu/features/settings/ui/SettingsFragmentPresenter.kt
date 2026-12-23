@@ -871,6 +871,17 @@ class SettingsFragmentPresenter(
                 add(InputBindingSetting(setting, editingSettings, GamepadHelper.axisTitles[i]))
             }
 
+            add(
+                SwitchSetting(
+                    editingSettings,
+                    BooleanSetting.CSTICK_GYROSCOPE,
+                    R.string.cstick_gyroscope,
+                    R.string.cstick_gyroscope_description,
+                    BooleanSetting.CSTICK_GYROSCOPE.key,
+                    BooleanSetting.CSTICK_GYROSCOPE.defaultValue
+                )
+            )
+
             add(HeaderSetting(R.string.controller_dpad, R.string.controller_dpad_axis_description))
 
             GamepadHelper.dPadButtonKeys.forEachIndexed { i: Int, setting: InputMappingSetting ->
@@ -1542,6 +1553,18 @@ class SettingsFragmentPresenter(
                     R.array.latencyModeValues,
                     IntSetting.LATENCY_MODE.key,
                     IntSetting.LATENCY_MODE.defaultValue
+                )
+            )
+            add(
+                SingleChoiceSetting(
+                    editingSettings,
+                    IntSetting.RUN_AHEAD_FRAMES,
+                    R.string.run_ahead_frames,
+                    R.string.run_ahead_frames_description,
+                    R.array.runAheadFramesNames,
+                    R.array.runAheadFramesValues,
+                    IntSetting.RUN_AHEAD_FRAMES.key,
+                    IntSetting.RUN_AHEAD_FRAMES.defaultValue
                 )
             )
 

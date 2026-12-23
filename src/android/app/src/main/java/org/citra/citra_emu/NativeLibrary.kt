@@ -90,6 +90,7 @@ object NativeLibrary {
      * @param axisVal The value of the axis represented by the given ID.
      */
     external fun onGamePadAxisEvent(device: String?, axisId: Int, axisVal: Float): Boolean
+    external fun setCStickGyroscopeEnabled(enabled: Boolean)
 
     /**
      * Handles touch events.
@@ -281,6 +282,12 @@ object NativeLibrary {
         outputResolution: Int,
         supersampling: Boolean
     )
+
+    /**
+     * Updates the latency mode and run-ahead frame count live from the next frame on without
+     * reloading all settings.
+     */
+    external fun setLatencySettings(latencyMode: Int, runAheadFrames: Int)
 
     /**
      * Opens Vulkan with the given driver in place of the system's, if there is one. With
