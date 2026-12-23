@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -15,6 +16,7 @@
 #include "audio_core/hle/hle.h"
 #include "audio_core/lle/lle.h"
 #include "common/arch.h"
+#include "common/archives.h"
 #include "common/hitch_tracker.h"
 #include "common/logging/log.h"
 #include "common/scope_exit.h"
@@ -25,6 +27,7 @@
 #include "core/arm/exclusive_monitor.h"
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/cam/cam.h"
+#include "core/hle/service/cfg/cfg.h"
 #include "core/hle/service/hid/hid.h"
 #include "core/hle/service/ir/ir_user.h"
 #ifdef CITRA_NCE
@@ -47,6 +50,7 @@
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/dumping/backend.h"
+#include "core/file_sys/bundled_mods.h"
 #include "core/file_sys/ncch_container.h"
 #include "core/frontend/image_interface.h"
 #ifdef ENABLE_GDBSTUB
@@ -59,8 +63,8 @@
 #include "core/hle/kernel/thread.h"
 #include "core/hle/service/apt/applet_manager.h"
 #include "core/hle/service/apt/apt.h"
-#include "core/hle/service/cam/cam.h"
 #include "core/hle/service/fs/archive.h"
+#include "core/hle/service/fs/fs_user.h"
 #include "core/hle/service/gsp/gsp.h"
 #include "core/hle/service/gsp/gsp_gpu.h"
 #include "core/hle/service/ir/ir_rst.h"
@@ -100,7 +104,7 @@ Core::Timing& Global() {
     return System::GetInstance().CoreTiming();
 }
 
-System::System() : movie{*this}, cheat_engine{*this} {
+System::System() : movie{*this}, cheat_engine{*this}, run_ahead{*this} {
     // Process pending work instead of just sleeping while waiting for the next frame
     frame_limiter.SetWaitCallback([this](std::chrono::steady_clock::time_point deadline) {
 #ifdef CITRA_NCE
@@ -315,6 +319,7 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
 
     if (save_state_request_status == SaveStateStatus::LOADING && kernel.get() &&
         !kernel->AreAsyncOperationsPending()) {
+        run_ahead.Disengage();
         const u32 slot = save_state_slot;
         save_state_request_status = SaveStateStatus::NONE;
         LOG_INFO(Core, "Begin load of slot {}", slot);
@@ -330,6 +335,7 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
         return ResultStatus::Success;
     } else if (save_state_request_status == SaveStateStatus::SAVING && kernel.get() &&
                !kernel->AreAsyncOperationsPending()) {
+        run_ahead.Disengage();
         save_state_request_status = SaveStateStatus::NONE;
         const u32 slot = save_state_slot;
         LOG_INFO(Core, "Begin save to slot {}", slot);
@@ -350,6 +356,10 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
         LOG_ERROR(Core, "Cannot perform save state operation due to pending async operations");
         status_details = "Cannot perform save state operation due to pending async operations";
         return ResultStatus::ErrorSavestate;
+    }
+
+    if (run_ahead.IsBoundaryPending()) {
+        run_ahead.ProcessBoundary();
     }
 
     // All cores should have executed the same amount of ticks. If this is not the case an event was
@@ -396,6 +406,9 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
                 running_core = cpu_core.get();
                 kernel->SetRunningCPU(running_core);
                 timer.FireDueEvents();
+            }
+            if (run_ahead.IsBoundaryPending()) {
+                return status;
             }
             auto& tm = kernel->GetThreadManager(cpu_core->GetID());
             if (tm.GetCurrentThread() != nullptr || tm.HaveReadyThreads()) {
@@ -492,6 +505,9 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
                 kernel->SetRunningCPU(running_core);
                 timer.FireDueEvents();
             }
+            if (run_ahead.IsBoundaryPending()) {
+                return status;
+            }
             auto& tm = kernel->GetThreadManager(cpu_core->GetID());
             if (tm.GetCurrentThread() != nullptr || tm.HaveReadyThreads()) {
                 running_core = cpu_core.get();
@@ -508,6 +524,9 @@ System::ResultStatus System::RunLoop(bool tight_loop) {
             }
 #endif
             max_slice = std::min(max_slice, core_max);
+        }
+        if (run_ahead.IsBoundaryPending()) {
+            return status;
         }
 #ifdef CITRA_ENABLE_TRACE_MARKERS
         tally.rounds++;
@@ -861,12 +880,23 @@ void System::PrepareReschedule() {
 }
 
 PerfStats::Results System::GetAndResetPerfStats() {
-    return (perf_stats && timing) ? perf_stats->GetAndResetStats(timing->GetGlobalTimeUs())
-                                  : PerfStats::Results{};
+    if (!perf_stats || !timing) {
+        return PerfStats::Results{};
+    }
+    const auto presented_us = perf_stats->LastPresentedSystemTimeUs();
+    const auto system_us = presented_us.count() > 0 ? presented_us : timing->GetGlobalTimeUs();
+    auto results = perf_stats->GetAndResetStats(system_us);
+    results.run_ahead_depth = run_ahead.ActiveDepth();
+    return results;
 }
 
 PerfStats::Results System::GetLastPerfStats() {
-    return perf_stats ? perf_stats->GetLastStats() : PerfStats::Results{};
+    if (!perf_stats) {
+        return PerfStats::Results{};
+    }
+    auto results = perf_stats->GetLastStats();
+    results.run_ahead_depth = run_ahead.ActiveDepth();
+    return results;
 }
 
 double System::GetStableFrameTimeScale() {
@@ -887,7 +917,18 @@ double System::GetStableFrameTimeScale() {
         std::chrono::duration<double>(now - audio_time_scale_updated).count(), LONGEST_STEP);
     audio_time_scale_updated = now;
 
-    const double wanted = std::clamp(1.0 / frame_limiter.GetEmulationSpeed(), 0.1, HIGHEST);
+    const double emu_speed = frame_limiter.GetEmulationSpeed();
+    if (dsp_core && dsp_core->IsRunAheadAudioActive() && Settings::GetFrameLimit() == 100.0 &&
+        emu_speed >= 0.95 && emu_speed <= 1.05) {
+        // Keep the emulated DSP clock locked 1:1 to the ARM11/GPU VBlank crystal during
+        // display-rate-locked Run-Ahead (e.g. 120.2 Hz -> 100.45% speed). Slowing DSP ticks down
+        // to 100.0% while MixFrameAhead is disabled causes gameplay VBlanks to drift progressively
+        // ahead of music (~270 ms/min in rhythm games).
+        audio_time_scale.store(1.0, std::memory_order_relaxed);
+        return 1.0;
+    }
+
+    const double wanted = std::clamp(1.0 / emu_speed, 0.1, HIGHEST);
     double scale = audio_time_scale.load(std::memory_order_relaxed);
     scale = wanted > scale ? std::min(wanted, scale + RISE_PER_SECOND * elapsed) : wanted;
     audio_time_scale.store(scale, std::memory_order_relaxed);
@@ -1198,6 +1239,7 @@ void System::RegisterImageInterface(std::shared_ptr<Frontend::ImageInterface> im
 }
 
 void System::Shutdown(bool is_deserializing) {
+    run_ahead.Reset();
 
 #ifdef ENABLE_SCRIPTING
     // Stop the RPC server before anything its requests may touch is torn down
@@ -1503,6 +1545,10 @@ void System::serialize(Archive& ar, const unsigned int file_version) {
 
         // The title lists and bundles of AM are not saved, they come from the host files.
         LoadAMTitles();
+
+        // Reconcile deferred live host resources (camera capture, microphone sampling) after a
+        // full savestate load.
+        service_manager->ReconcileHostResourcesAfterStateLoad();
 
         // Re-register gpu callback, because gsp service changed after service_manager got
         // serialized

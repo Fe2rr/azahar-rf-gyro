@@ -390,7 +390,8 @@ void PicaCore::ProcessCmdList(PAddr list, u32 size, bool ignore_list) [[hot]] {
     // A list sent again unchanged need not be drawn again: see ListRepeat
     ListRepeat& repeat = *list_repeat;
     repeat.record = nullptr;
-    const bool followed = head != nullptr && !debug_context && rasterizer->KeepsListResults()
+    const bool followed = head != nullptr && !debug_context && !run_ahead_suppressed &&
+                          rasterizer->KeepsListResults()
 #ifdef CITRA_ENABLE_TRACE_MARKERS
                           && !VideoCore::FrameStateDump::IsActive()
 #endif
@@ -1973,6 +1974,15 @@ PicaCore::RenderPropertiesGuess PicaCore::GuessCmdRenderProperties(PAddr list, u
     }
 
     return find_info;
+}
+
+bool PicaCore::CommandList::LoadRunAhead(Core::RunAheadReader& r, Memory::MemorySystem& mem) {
+    if (!r.ReadPod(addr) || !r.ReadPod(length) || !r.ReadPod(current_index)) {
+        return false;
+    }
+    const u8* ptr = mem.GetPhysicalPointer(addr);
+    head = reinterpret_cast<const u32*>(ptr);
+    return true;
 }
 
 template <class Archive>
