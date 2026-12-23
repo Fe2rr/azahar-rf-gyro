@@ -3,7 +3,7 @@ name: build-upstream-experimental
 on:
   workflow_dispatch:
   push:
-    branches: [ "build/upstream-experimental" ]
+    branches: [ "build/upstream-experimental", "experimental" ]
 
 permissions:
   contents: read
