@@ -1,448 +1,214 @@
-name: citra-build
+name: build-upstream-experimental
 
 on:
   workflow_dispatch:
   push:
-    branches: [ "*" ]
-    tags: [ "*" ]
-  pull_request:
-    branches: [ master ]
+    branches: [ "build/upstream-experimental" ]
 
 permissions:
-  id-token: write
   contents: read
-  attestations: write
+  actions: read
 
 jobs:
-  source:
-    if: ${{ !github.head_ref }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: recursive
-      - name: Pack
-        run: ./.ci/source.sh
-      - name: Generate SBOM
-        if: ${{ github.ref_type == 'tag' }}
-        uses: anchore/sbom-action@v0
-        with:
-          path: ./
-          format: spdx-json
-          output-file: artifacts/source.spdx.json
-          upload-artifact: false
-      - name: Upload
-        uses: actions/upload-artifact@v7
-        with:
-          name: source
-          path: artifacts/
-      - name: Attest artifacts
-        if: ${{ github.ref_type == 'tag' }}
-        uses: actions/attest@v4
-        with:
-          subject-path: |
-            artifacts/*.tar.xz
-          sbom-path: artifacts/source.spdx.json
-
-  linux-x86_64:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ["appimage", "gcc-nopch"]
-    container:
-      image: opensauce04/azahar-build-environment:latest
-      options: -u 1001
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_COMPILERCHECK: content
-      CCACHE_SLOPPINESS: time_macros
-      OS: linux
-      TARGET: ${{ matrix.target }}
-      CACHE_ENABLED: ${{ github.ref_type != 'tag' }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: recursive
-      - name: Set up cache
-        if: ${{ env.CACHE_ENABLED == 'true' }}
-        uses: actions/cache@v5
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ github.job }}-${{ matrix.target }}-${{ github.sha }}
-          restore-keys: |
-            ${{ github.job }}-${{ matrix.target }}-
-      - name: Build
-        run: ./.ci/linux.sh
-      - name: Move AppImage to artifacts directory
-        if: ${{ matrix.target == 'appimage' }}
-        run: |
-          mkdir -p artifacts
-          mv build/bundle/*.AppImage artifacts/
-      - name: Generate SBOM
-        if: ${{ matrix.target == 'appimage' && github.ref_type == 'tag' }}
-        uses: anchore/sbom-action@v0
-        with:
-          path: build/
-          format: spdx-json
-          output-file: artifacts/linux-x86_64-${{ matrix.target }}.spdx.json
-          upload-artifact: false
-      - name: Upload
-        if: ${{ matrix.target == 'appimage' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ github.job }}-${{ matrix.target }}
-          path: artifacts/
-      - name: Attest artifacts
-        if: ${{ matrix.target == 'appimage' && github.ref_type == 'tag' }}
-        uses: actions/attest@v4
-        with:
-          subject-path: |
-            artifacts/*.AppImage
-          sbom-path: artifacts/linux-x86_64-${{ matrix.target }}.spdx.json
-
-  linux-arm64:
-    runs-on: ubuntu-24.04-arm
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ["clang", "gcc-nopch"]
-    container:
-      image: opensauce04/azahar-build-environment:latest
-      options: -u 1001
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_COMPILERCHECK: content
-      CCACHE_SLOPPINESS: time_macros
-      OS: linux
-      TARGET: ${{ matrix.target }}
-      CACHE_ENABLED: ${{ github.ref_type != 'tag' }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: recursive
-      - name: Set up cache
-        if: ${{ env.CACHE_ENABLED == 'true' }}
-        uses: actions/cache@v5
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ github.job }}-${{ matrix.target }}-${{ github.sha }}
-          restore-keys: |
-            ${{ github.job }}-${{ matrix.target }}-
-      - name: Build
-        run: ./.ci/linux.sh
-
-  macos:
-    runs-on: 'macos-26'
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_COMPILERCHECK: content
-      CCACHE_SLOPPINESS: time_macros
-      CACHE_ENABLED: ${{ github.ref_type != 'tag' }}
-      OS: macos
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: recursive
-      - name: Set up cache
-        if: ${{ env.CACHE_ENABLED == 'true' }}
-        uses: actions/cache@v5
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ runner.os }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-
-      - name: Install tools
-        run: brew install ccache ninja spirv-tools
-      - name: Install Conan
-        uses: conan-io/setup-conan@v1
-      - name: Build FFmpeg
-        run: conan install
-               --output-folder=$HOME/conan
-               --generator=CMakeToolchain
-               --build=missing
-               -s os.version=13.4
-               -o "*:shared=True"
-               -o "*:with_libfdk_aac=False"
-               --requires=ffmpeg/7.1.5
-               -c "ffmpeg/*:tools.build:sharedlinkflags+=['-Wl,-flat_namespace']"
-               -c "ffmpeg/*:tools.build:exelinkflags+=['-Wl,-flat_namespace']"
-      - name: Build (arm64)
-        run: BUILD_ARCH=arm64 ./.ci/macos.sh
-      - name: Build (x86_64)
-        run: BUILD_ARCH=x86_64 ./.ci/macos.sh
-      - name: Create universal app
-        run: ./.ci/macos-universal.sh
-      - name: Prepare for packing
-        run: |
-          mkdir build/bundle
-          cp -r build/x86_64/bundle build/bundle/x86_64
-          cp -r build/arm64/bundle build/bundle/arm64
-          cp -r build/universal/bundle build/bundle/universal
-      - name: Pack
-        env:
-          PACK_INDIVIDUALLY: 1
-        run: ./.ci/pack.sh
-      - name: Generate SBOM
-        if: ${{ github.ref_type == 'tag' }}
-        uses: anchore/sbom-action@v0
-        with:
-          path: build/
-          format: spdx-json
-          output-file: artifacts/macos.spdx.json
-          upload-artifact: false
-      - name: Upload
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.OS }}
-          path: artifacts/
-      - name: Attest artifacts
-        if: ${{ github.ref_type == 'tag' }}
-        uses: actions/attest@v4
-        with:
-          subject-path: |
-            artifacts/*.zip
-          sbom-path: artifacts/macos.spdx.json
-
-  windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - target: msvc
-          os: windows-latest
-        - target: mxe
-          os: ubuntu-latest
-          container:
-            image: opensauce04/azahar-build-environment:latest
-            options: -u 1001
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
-    defaults:
-      run:
-        shell: 'bash'
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_COMPILERCHECK: content
-      CCACHE_SLOPPINESS: time_macros
-      CACHE_ENABLED: ${{ github.ref_type != 'tag' }}
-      OS: windows
-      TARGET: ${{ matrix.target }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: recursive
-      - name: Set up cache
-        if: ${{ env.CACHE_ENABLED == 'true' }}
-        uses: actions/cache@v5
-        with:
-          path: ${{ env.CCACHE_DIR }}
-          key: ${{ runner.os }}-${{ matrix.target }}-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-${{ matrix.target }}-
-      - name: Set up MSVC
-        if: ${{ matrix.target == 'msvc' }}
-        uses: azahar-emu/msvc-dev-cmd@v1
-      - name: Install tools (MSVC)
-        if: ${{ matrix.target == 'msvc' }}
-        run: |
-          choco install ccache ninja ptime wget
-      - name: Checkout vcpkg for FFmpeg 7.1.2 (MSVC)
-        if: ${{ matrix.target == 'msvc' }}
-        shell: pwsh
-        run: |
-          cd C:\vcpkg
-          git checkout 5087d22fd76fe1844ca492866055dea3c34e7f52
-          .\bootstrap-vcpkg.bat -disableMetrics
-      - name: Build FFmpeg (MSVC)
-        if: ${{ matrix.target == 'msvc' }}
-        run: vcpkg install
-          ffmpeg[avcodec,avfilter,avformat,swresample,aom,dav1d,mp3lame,opus,snappy,soxr,theora,vorbis,vpx,vulkan,x264,x265]:x64-windows-release
-      - name: Install vulkan-sdk (MSVC)
-        if: ${{ matrix.target == 'msvc' }}
-        run: |
-          wget https://sdk.lunarg.com/sdk/download/1.4.304.1/windows/VulkanSDK-1.4.304.1-Installer.exe -O D:/a/_temp/vulkan.exe
-          D:/a/_temp/vulkan.exe --accept-licenses --default-answer --confirm-command install
-      - name: Install NSIS (MSVC)
-        if: ${{ github.ref_type == 'tag' && matrix.target == 'msvc' }}
-        run: |
-          wget https://download.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11-setup.exe -O D:/a/_temp/nsis-setup.exe
-          ptime D:/a/_temp/nsis-setup.exe /S
-        shell: pwsh
-      - name: Disable line ending translation
-        run: git config --global core.autocrlf input
-      - name: Build (MSVC)
-        if: ${{ matrix.target == 'msvc' }}
-        run: ./.ci/win-msvc.sh
-      - name: Build (MXE)
-        if: ${{ matrix.target == 'mxe' }}
-        run: ./.ci/win-mxe.sh
-      - name: Generate installer (MSVC)
-        if: ${{ github.ref_type == 'tag' && matrix.target == 'msvc' }}
-        run: |
-          cd src\installer
-          "C:\Program Files (x86)\NSIS\makensis.exe" /DPRODUCT_VARIANT=${{ matrix.target }} /DPRODUCT_VERSION=${{ github.ref_name }} citra.nsi
-          mkdir ..\..\artifacts 2> NUL
-          move /y *.exe ..\..\artifacts\
-        shell: cmd
-      - name: Generate installer (MXE)
-        if: ${{ github.ref_type == 'tag' && matrix.target == 'mxe' }}
-        run: |
-          export PATH="/opt/mxe/usr/bin:${PATH}" # TODO: Why do we have to do this if it's in the image?
-          cd src/installer
-          x86_64-w64-mingw32.shared-makensis -DPRODUCT_VARIANT=${{ matrix.target }} -DPRODUCT_VERSION=${{ github.ref_name }} citra.nsi
-          mkdir -p ../../artifacts
-          mv ./*.exe ../../artifacts/
-      - name: Pack
-        run: ./.ci/pack.sh
-      - name: Generate SBOM
-        if: ${{ github.ref_type == 'tag' }}
-        uses: anchore/sbom-action@v0
-        with:
-          path: build/
-          format: spdx-json
-          output-file: artifacts/windows-${{ matrix.target }}.spdx.json
-          upload-artifact: false
-      - name: Upload
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.OS }}-${{ env.TARGET }}
-          path: artifacts/
-      - name: Attest artifacts
-        if: ${{ github.ref_type == 'tag' }}
-        uses: actions/attest@v4
-        with:
-          subject-path: |
-            artifacts/*.zip
-            artifacts/*.exe
-          sbom-path: artifacts/windows-${{ matrix.target }}.spdx.json
-
   android:
+    name: Android Vanilla APK (upstream experimental)
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ["vanilla", "googleplay"]
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_COMPILERCHECK: content
       CCACHE_SLOPPINESS: time_macros
-      CACHE_ENABLED: ${{ github.ref_type != 'tag' }}
       OS: android
-      TARGET: ${{ matrix.target }}
-      SHOULD_RUN: ${{ (matrix.target == 'vanilla' || github.ref_type == 'tag') }}
+      TARGET: vanilla
     steps:
       - uses: actions/checkout@v6
-        if: ${{ env.SHOULD_RUN == 'true' }}
         with:
           submodules: recursive
-      - name: Set up cache
-        if: ${{ env.CACHE_ENABLED == 'true' && env.SHOULD_RUN == 'true' }}
+
+      # Match upstream Azahar's persistent Android build cache.
+      - name: Set up Gradle and C/C++ cache
         uses: actions/cache@v5
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
+            ~/.android/debug.keystore
             ${{ env.CCACHE_DIR }}
-          key: ${{ runner.os }}-${{ env.OS }}-${{ matrix.target }}-${{ github.sha }}
+          key: ${{ runner.os }}-${{ env.OS }}-${{ env.TARGET }}-${{ github.sha }}
           restore-keys: |
-            ${{ runner.os }}-${{ env.OS }}-${{ matrix.target }}-
-      - name: Set tag name
-        if: ${{ env.SHOULD_RUN == 'true' }}
+            ${{ runner.os }}-${{ env.OS }}-${{ env.TARGET }}-
+
+      - name: Apply Android-only NCE compatibility guard
         run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-              echo "GIT_TAG_NAME=$GITHUB_REF_NAME" >> $GITHUB_ENV
-          fi
-          echo $GIT_TAG_NAME
-      - name: Install tools
-        if: ${{ env.SHOULD_RUN == 'true' }}
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("src/core/core.cpp")
+          source = path.read_text()
+          old = "        !Core::NCE::NativeExecutionWanted() &&\n"
+          new = "#ifdef CITRA_NCE\n        !Core::NCE::NativeExecutionWanted() &&\n#endif\n"
+          if source.count(old) != 1:
+              raise SystemExit("Expected NCE expression exactly once; refusing to patch")
+          path.write_text(source.replace(old, new))
+          PY
+
+      - name: Extract the exact built-in Turnip driver from upstream Azahar RF
+        run: |
+          mkdir -p src/android/app/gpu_driver
+          curl --fail --location --retry 3 \
+            "https://github.com/rfandango/azahar-rf/releases/download/9fa3232b1-rc/azahar-rf-9fa3232b1-rc.apk" \
+            --output /tmp/azahar-rf-upstream.apk
+          echo "bc7aaa9f06ab91477e45b162efec8f8afbdffcc65dfadd8d72b7ee858e82edfd  /tmp/azahar-rf-upstream.apk" | sha256sum --check --strict
+          python3 - <<'PY'
+          import json
+          import zipfile
+          from pathlib import Path
+
+          apk = Path("/tmp/azahar-rf-upstream.apk")
+          package = Path("src/android/app/gpu_driver/Turnip-A650-Azahar-v53.zip")
+          library_path = "lib/arm64-v8a/libvulkan_freedreno.so"
+          metadata_path = "assets/gpu_driver/meta.json"
+
+          with zipfile.ZipFile(apk) as source:
+              metadata = json.loads(source.read(metadata_path))
+              if metadata.get("name") != "Turnip A650 Azahar v53":
+                  raise SystemExit(f"Unexpected built-in driver: {metadata.get('name')}")
+              if metadata.get("driverVersion") != "27.0.0-devel-a650-98bc3e4c32b-20261208-190128":
+                  raise SystemExit(f"Unexpected driver build: {metadata.get('driverVersion')}")
+              if metadata.get("libraryName") != "libvulkan_freedreno.so":
+                  raise SystemExit("Upstream driver metadata names a different library")
+              library = source.read(library_path)
+
+          with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as target:
+              target.writestr("meta.json", json.dumps(metadata, indent=4) + "\n")
+              target.writestr("libvulkan_freedreno.so", library)
+
+          print("Prepared exact upstream GPU driver:")
+          print(metadata["name"])
+          print(metadata["driverVersion"])
+          print(f"Library size: {len(library)} bytes")
+          PY
+          unzip -t src/android/app/gpu_driver/Turnip-A650-Azahar-v53.zip
+
+      - name: Install Android build tools
         run: |
           sudo apt-get update -y
-          sudo apt-get install ccache apksigner -y
-      - name: Update Android SDK CMake version
-        if: ${{ env.SHOULD_RUN == 'true' }}
-        run: |
+          sudo apt-get install ccache apksigner unzip gh -y
           echo "y" | ${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager "cmake;3.30.3"
-      - name: Build
-        if: ${{ env.SHOULD_RUN == 'true' }}
-        run: JAVA_HOME=$JAVA_HOME_17_X64 ./.ci/android.sh
-        env:
-          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
-      - name: Pack
-        if: ${{ env.SHOULD_RUN == 'true' }}
-        run: ../../../.ci/pack.sh
-        working-directory: src/android/app
-        env:
-          UNPACKED: 1
-      - name: Generate SBOM
-        if: ${{ github.ref_type == 'tag' }}
-        uses: anchore/sbom-action@v0
-        with:
-          path: src/android
-          format: spdx-json
-          output-file: src/android/app/artifacts/android-${{ matrix.target }}.spdx.json
-          upload-artifact: false
-      - name: Upload
-        if: ${{ env.SHOULD_RUN == 'true' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.OS }}-${{ env.TARGET }}
-          path: src/android/app/artifacts/
-      - name: Attest artifacts
-        if: ${{ github.ref_type == 'tag' }}
-        uses: actions/attest@v4
-        with:
-          subject-path: |
-            src/android/app/artifacts/*.apk
-            src/android/app/artifacts/*.aab
-          sbom-path: src/android/app/artifacts/android-${{ matrix.target }}.spdx.json
 
-  docker:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - target: x86_64
-          os: ubuntu-24.04
-        - target: arm64
-          os: ubuntu-24.04-arm
-    runs-on: ${{ matrix.os }}
-    container:
-      # Can't use docker:dind for ARM64 because it's Alpine-based, see https://github.com/actions/upload-artifact/issues/739
-      image: earthbuild/dind:ubuntu-24.04-docker-28.5.2-1
-    env:
-      TARGET: ${{ matrix.target }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: recursive
-      - name: Fix git ownership
-        run: git config --global --add safe.directory .
-      - name: Build Docker image
-        run: ./.ci/docker.sh
-      - name: Move Docker image to artifacts directory
+      - name: Preflight Android resources and Kotlin
+        working-directory: src/android
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            set +e
+            JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew --no-daemon :app:mergeVanillaReleaseResources :app:compileVanillaReleaseKotlin > /tmp/android-preflight.log 2>&1
+            status=$?
+            set -e
+            if [ "$status" -eq 0 ]; then
+              cat /tmp/android-preflight.log
+              exit 0
+            fi
+            cat /tmp/android-preflight.log
+            if ! grep -Eqi 'Plugin .* was not found|Could not resolve|Could not GET|Could not HEAD|UnknownHostException|Connect timed out|Read timed out|HTTP response code: (429|5[0-9][0-9])' /tmp/android-preflight.log; then
+              exit "$status"
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Transient Gradle repository/plugin resolution failure; retrying ($attempt/3)..."
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "Android preflight failed after 3 dependency-resolution attempts."
+          exit 1
+
+      - name: Build APK with bundled Turnip (APK only)
+        working-directory: src/android
+        run: |
+          set -euo pipefail
+          export NDK_CCACHE="$(command -v ccache)"
+          JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew --no-daemon assembleVanillaRelease
+
+      - name: Check signing certificate continuity with previous APK
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/previous-apk
+          gh run download 50460289479 --repo Fe2rr/azahar-rf-gyro --name android-vanilla-apk-upstream-experimental-turnip --dir /tmp/previous-apk
+          OLD_APK=$(find /tmp/previous-apk -type f -name '*.apk' -print -quit)
+          NEW_APK=$(find src/android/app/build/outputs/apk/vanilla/release -maxdepth 1 -type f -name '*.apk' -print -quit)
+          test -n "$OLD_APK" && test -n "$NEW_APK"
+          OLD_CERT=$(apksigner verify --print-certs "$OLD_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}')
+          NEW_CERT=$(apksigner verify --print-certs "$NEW_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}')
+          echo "Previous APK SHA-256 certificate: $OLD_CERT"
+          echo "New APK SHA-256 certificate:      $NEW_CERT"
+          if [ "$OLD_CERT" = "$NEW_CERT" ]; then
+            echo "Signing certificate matches: Android can install this APK as an update."
+          else
+            echo "::warning::Signing certificate differs from the previous APK. This build cannot update it in place; uninstall the previous app before installing this one. The cached debug keystore will keep subsequent builds update-compatible."
+          fi
+
+      - name: Verify bundled GPU driver in APK and export standalone package
+        run: |
+          set -euo pipefail
+          APK=$(find src/android/app/build/outputs/apk/vanilla/release -maxdepth 1 -type f -name '*.apk' | head -n 1)
+          test -n "$APK"
+          unzip -Z1 "$APK" | grep -Fxq 'lib/arm64-v8a/libvulkan_freedreno.so'
+          unzip -Z1 "$APK" | grep -Fxq 'assets/gpu_driver/meta.json'
+          unzip -p "$APK" assets/gpu_driver/meta.json > /tmp/bundled-meta.json
+          unzip -p "$APK" lib/arm64-v8a/libvulkan_freedreno.so > /tmp/bundled-libvulkan_freedreno.so
+          python3 - <<'PY'
+          import json
+          import struct
+          import zipfile
+          from pathlib import Path
+          meta = json.loads(Path("/tmp/bundled-meta.json").read_text())
+          lib = Path("/tmp/bundled-libvulkan_freedreno.so").read_bytes()
+          if meta.get("name") != "Turnip A650 Azahar v53":
+              raise SystemExit(f"Wrong driver in APK: {meta.get('name')}")
+          if meta.get("driverVersion") != "27.0.0-devel-a650-98bc3e4c32b-20261208-190128":
+              raise SystemExit("APK contains an unexpected Turnip build")
+          if meta.get("libraryName") != "libvulkan_freedreno.so" or meta.get("minApi") != 30:
+              raise SystemExit("APK driver metadata is incomplete or unexpected")
+          if len(lib) < 20 or lib[:4] != b"\x7fELF" or lib[4] != 2 or struct.unpack_from("<H", lib, 18)[0] != 183:
+              raise SystemExit("Bundled driver is not a 64-bit AArch64 ELF library")
+          with zipfile.ZipFile("src/android/app/gpu_driver/Turnip-A650-Azahar-v53.zip") as package:
+              if set(package.namelist()) != {"meta.json", "libvulkan_freedreno.so"}:
+                  raise SystemExit("Standalone driver ZIP has an unexpected directory structure")
+              if package.read("libvulkan_freedreno.so") != lib:
+                  raise SystemExit("APK driver binary differs from standalone driver ZIP")
+              if json.loads(package.read("meta.json")) != meta:
+                  raise SystemExit("APK metadata differs from standalone driver ZIP")
+          print(json.dumps(meta, indent=2))
+          print(f"Verified exact AArch64 driver binary: {len(lib)} bytes")
+          PY
+          unzip -t src/android/app/gpu_driver/Turnip-A650-Azahar-v53.zip
+
+      - name: Collect APK and standalone driver
+        working-directory: src/android/app
         run: |
           mkdir -p artifacts
-          mv build/*.dockerimage artifacts/
-      - name: Generate SBOM
-        if: ${{ github.ref_type == 'tag' }}
-        uses: anchore/sbom-action@v0
-        with:
-          image: ${{ env.DOCKER_IMAGE_PATH }}
-          format: spdx-json
-          output-file: artifacts/docker-room.spdx.json
-          upload-artifact: false
-      - name: Upload
+          shopt -s nullglob
+          apks=(build/outputs/apk/vanilla/release/*.apk)
+          if [ ${#apks[@]} -eq 0 ]; then
+            echo "No APK found in build/outputs/apk/vanilla/release; refusing to upload an empty artifact."
+            find build/outputs/apk -maxdepth 5 -type f -name '*.apk' -print
+            exit 1
+          fi
+          cp "${apks[@]}" artifacts/
+          cp gpu_driver/Turnip-A650-Azahar-v53.zip artifacts/
+          echo "APK and standalone driver files included:"
+          find artifacts -maxdepth 1 -type f -name '*.apk' -printf '%f\n'
+
+      - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: docker-${{ env.TARGET }}
-          path: artifacts/
-      - name: Attest artifacts
-        if: ${{ github.ref_type == 'tag' }}
-        uses: actions/attest@v4
+          name: android-vanilla-apk-upstream-experimental-turnip
+          path: src/android/app/artifacts/*.apk
+          if-no-files-found: error
+
+      - name: Upload standalone Turnip package for AdrenoTools
+        uses: actions/upload-artifact@v7
         with:
-          subject-path: |
-            artifacts/*.dockerimage
-          sbom-path: artifacts/docker-room.spdx.json
+          name: turnip-a650-azahar-v53-adrenotools
+          path: src/android/app/artifacts/Turnip-A650-Azahar-v53.zip
+          if-no-files-found: error
